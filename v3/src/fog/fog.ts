@@ -27,6 +27,10 @@ const INTERVALO = 5000;
 const anomaliasHost = process.env.ANOMALIAS_HOST || "localhost";
 const anomaliasPort = Number(process.env.ANOMALIAS_PORT) || 50052;
 
+// Atuador (servidor socket que executa as ações)
+const atuadorHost = process.env.ATUADOR_HOST || "localhost";
+const atuadorPort = Number(process.env.ATUADOR_PORT) || 6000;
+
 const caminhoProto = path.join(
   process.cwd(),
   "src",
@@ -124,9 +128,35 @@ function analisarAnomalias(
     );
   });
 }
+// Envia o comando ao Atuador por socket e devolve a resposta dele
+function enviarComandoAtuador(anomalia: Anomalia): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const client = net.createConnection({
+      host: atuadorHost,
+      port: atuadorPort,
+    });
+    let resposta = "";
 
+    client.setTimeout(3000, () => {
+      client.destroy(new Error("tempo esgotado"));
+    });
+
+    client.on("connect", () => {
+      client.write(
+        JSON.stringify({ edge: anomalia.edge, acao: anomalia.acao }),
+      );
+    });
+
+    client.on("data", (data: Buffer) => {
+      resposta += data.toString("utf8");
+    });
+
+    client.on("end", () => resolve(resposta));
+    client.on("error", (erro) => reject(erro));
+  });
+}
 // Gatilhos: aqui o FOG reage à anomalia (por enquanto só simula no console)
-function acionarGatilho(anomalia: Anomalia) {
+async function acionarGatilho(anomalia: Anomalia) {
   switch (anomalia.acao) {
     case "LIGAR_IRRIGACAO":
       console.log(`[GATILHO] Irrigação LIGADA no ${anomalia.edge}`);
@@ -139,6 +169,15 @@ function acionarGatilho(anomalia: Anomalia) {
       break;
     default:
       console.log(`[GATILHO] Ação desconhecida: ${anomalia.acao}`);
+  }
+  try {
+    const resposta = await enviarComandoAtuador(anomalia);
+    console.log(`[GATILHO] Atuador respondeu: ${resposta}`);
+  } catch (erro) {
+    console.error(
+      "[GATILHO] Atuador indisponível:",
+      (erro as Error).message,
+    );
   }
 }
 
@@ -216,7 +255,7 @@ async function coletarDados() {
         data: new Date().toISOString(),
       });
 
-      acionarGatilho(anomalia);
+      await acionarGatilho(anomalia);
     }
   } catch (erro) {
     console.error("Erro ao consultar o serviço de anomalias:", erro);
