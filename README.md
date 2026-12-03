@@ -1,14 +1,14 @@
 # Sistema de Monitoramento Agrícola
 
-Sistema de monitoramento agrícola distribuído, com sensores simulados que alimentam gateways e uma interface web. O projeto tem duas versões:
+Sistema de monitoramento agrícola distribuído, com sensores simulados que alimentam gateways e uma interface web. O projeto tem três versões:
 
 | Versão | O que é |
 |---|---|
 | **Versão 1** | Sensores TCP + um gateway que calcula as médias localmente e serve a interface web |
 | **Versão 2** | Dois Edges, cálculo de média e análise de anomalias em microserviços gRPC, e uma camada FOG com gatilhos |
-| **Versão 3** | Acrescenta o Kafka (publish/subscribe) e a camada Cloud: ingestão, persistência, API REST e dashboard |
+| **Versão 3** | Acrescenta o Kafka (publish/subscribe), o Atuador, o Servidor Local e a camada Cloud: ingestão, persistência, API REST e dashboard |
 
-## Pré-requisitos (as duas versões)
+## Pré-requisitos (todas as versões)
 
 - Node.js instalado
 - Dependências instaladas, na pasta da versão que você vai rodar:
@@ -16,6 +16,8 @@ Sistema de monitoramento agrícola distribuído, com sensores simulados que alim
 ```
 npm install
 ```
+
+- Apenas para a Versão 3: Docker Desktop instalado e em execução (usado pelo Kafka)
 
 Os comandos de cada versão devem ser executados a partir da raiz dela (a pasta que contém o `package.json`).
 
@@ -243,7 +245,6 @@ $env:MEDIA_HOST="192.168.0.20"
 npx tsx src/gateway/gateway.ts
 ```
 
-
 ### Estrutura do projeto
 
 ```
@@ -269,9 +270,11 @@ src/
     └── index.html               # Interface web de monitoramento
 ```
 
+---
+
 ## Versão 3: Kafka e Cloud
 
-Parte da Versão 2 (Sensores, Edges, serviços gRPC e FOG) e completa as camadas do diagrama Smart Farm: o FOG passa a **publicar** as leituras num broker Kafka (comunicação indireta) e a **Cloud** assina o tópico, grava os eventos e os disponibiliza por API para o Dashboard.
+Parte da Versão 2 (Sensores, Edges, serviços gRPC e FOG) e completa as camadas do diagrama Smart Farm: o FOG passa a **publicar** as leituras num broker Kafka (comunicação indireta) e a **Cloud** assina o tópico, grava os eventos e os disponibiliza por API para o Dashboard. O FOG também aciona um **Atuador** por socket quando detecta anomalias e expõe um **Servidor Local** com o estado atual.
 
 ### Arquitetura
 
@@ -279,13 +282,26 @@ Parte da Versão 2 (Sensores, Edges, serviços gRPC e FOG) e completa as camadas
 Sensores --TCP--> Edge 1 / Edge 2 --gRPC--> Serviço de média
 FOG --socket--> Edge 1 e Edge 2
 FOG --gRPC----> Serviço de anomalias
+FOG --socket--> Atuador (ação em caso de anomalia)
+FOG --HTTP----> Servidor Local (médias e anomalias)
 FOG --publica--> Kafka (tópico leituras-sensores)
 
 Kafka --assina--> Ingestão de Eventos --grava--> Persistência (dados/eventos.jsonl)
 Persistência <--lê-- API REST (:5000) <--HTTP-- Dashboard Web
 ```
 
-Em desenvolvimento: Atuadores (o FOG aciona por socket), Servidor Local e cliente mobile.
+Em desenvolvimento: cliente mobile.
+
+#### Atuador
+
+`src/atuadores/atuador.ts`: servidor socket (porta `6000`) que recebe do FOG o comando de uma anomalia (`{ edge, acao }`), registra a ação (ex: `LIGAR_IRRIGACAO em EDGE1`) e responde `OK`. Se estiver fora do ar, o FOG registra o erro e segue normalmente.
+
+#### Servidor Local
+
+`src/fog/servidorLocal.ts`: servidor HTTP embutido no FOG (porta `7000`) que expõe o estado local, mesmo sem Kafka e sem Cloud:
+
+- `GET /medicoes`: últimas médias recebidas dos Edges
+- `GET /anomalias`: histórico de anomalias detectadas
 
 #### Intermediário (Kafka)
 
@@ -306,25 +322,17 @@ Em desenvolvimento: Atuadores (o FOG aciona por socket), Servidor Local e client
 |---|---|---|
 | Kafka (broker) | 9092 | Kafka |
 | API REST | 5000 | HTTP |
-| Atuador (em desenvolvimento) | 6000 | TCP (socket) |
+| Atuador | 6000 | TCP (socket) |
+| Servidor Local (FOG) | 7000 | HTTP |
 
 ### Tecnologias (novas na Versão 3)
 
 - [Apache Kafka](https://kafka.apache.org/) (via Docker) e [kafkajs](https://kafka.js.org/) para publish/subscribe
 - Docker e Docker Compose
 
-### Pré-requisitos (novos na Versão 3)
-
-- Docker Desktop instalado e **em execução**
-- Dependências instaladas na pasta `v3`:
-
-```
-npm install
-```
-
 ### Como executar
 
-Cada comando roda em um terminal separado, a partir da raiz da `v3`. Os passos 2 a 8 são os mesmos da Versão 2.
+Cada comando roda em um terminal separado, a partir da raiz da `v3`. Os componentes da Versão 2 (serviço de média, sensores, Edges e serviço de anomalias) são os mesmos.
 
 #### 1. Kafka
 
@@ -335,7 +343,7 @@ docker ps
 
 O container `kafka` deve aparecer com status `Up`. Aguarde cerca de 15 segundos antes de seguir.
 
-#### 2. Serviço de média, sensores e Edges (Versão 2)
+#### 2. Serviço de média, sensores, Edges e serviço de anomalias (Versão 2)
 
 Suba, nesta ordem: serviço de média, sensores S1 a S3, Edge 1, sensores S4 a S6, Edge 2 e serviço de anomalias, conforme os passos da Versão 2.
 
@@ -353,15 +361,21 @@ Deve exibir `INGESTÃO: aguardando leituras do Kafka...`.
 npx tsx src/cloud/api.ts
 ```
 
-#### 5. FOG
+#### 5. Atuador
+
+```
+npx tsx src/atuadores/atuador.ts
+```
+
+#### 6. FOG
 
 ```
 npx tsx src/fog/fog.ts
 ```
 
-A cada ciclo de 5 segundos, o FOG exibe `Leituras publicadas no Kafka.` e a ingestão exibe o evento recebido.
+A cada ciclo de 5 segundos, o FOG exibe `Leituras publicadas no Kafka.` e a ingestão exibe o evento recebido. Em caso de anomalia, o Atuador exibe a ação executada. O estado local fica em `http://localhost:7000/medicoes` e `http://localhost:7000/anomalias`.
 
-#### 6. Dashboard Web
+#### 7. Dashboard Web
 
 Abra o arquivo `src/cloud/dashboard/index.html` no navegador (a API precisa estar rodando).
 
@@ -373,6 +387,8 @@ Também é possível conferir os dados direto na API: `http://localhost:5000/eve
 |---|---|---|
 | `KAFKA_BROKER` | FOG e Ingestão | Endereço do Kafka (padrão `localhost:9092`) |
 | `API_PORT` | API | Porta da API (padrão `5000`) |
+| `ATUADOR_HOST`, `ATUADOR_PORT` | FOG | Onde está o Atuador (padrão `localhost:6000`) |
+| `SERVIDOR_LOCAL_PORT` | FOG | Porta do Servidor Local (padrão `7000`) |
 
 Exemplo no PowerShell, na máquina do FOG:
 
@@ -428,7 +444,8 @@ v3/
     │   ├── analiseAnomalias.proto  # Contrato gRPC do serviço de anomalias
     │   └── servidor.ts          # Serviço de anomalias
     ├── fog/
-    │   └── fog.ts               # FOG: consulta os Edges, aciona gatilhos e publica no Kafka
+    │   ├── fog.ts               # FOG: consulta os Edges, aciona o Atuador e publica no Kafka
+    │   └── servidorLocal.ts     # Servidor Local (HTTP)
     ├── intermediario/
     │   └── kafka.ts             # Producer do Kafka
     ├── atuadores/
