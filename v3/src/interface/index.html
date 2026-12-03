@@ -1,172 +1,266 @@
 <!doctype html>
 <html lang="pt-BR">
-  <head>
-    <meta charset="UTF-8" />
 
-    <title>Monitoramento Agrícola</title>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <style>
+  <title>Monitoramento Agrícola</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 35px;
+      background: #f4f6f8;
+      color: #263238;
+    }
+
+    header {
+      margin-bottom: 30px;
+    }
+
+    header h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+    }
+
+    header p {
+      color: #718096;
+      margin: 0;
+    }
+
+    .status {
+      margin-top: 15px;
+      font-size: 13px;
+      color: #718096;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      margin-bottom: 30px;
+    }
+
+    .card,
+    .historico {
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+
+    .card h3 {
+      margin: 0 0 18px;
+      font-size: 15px;
+      color: #718096;
+      font-weight: normal;
+    }
+
+    .valor {
+      font-size: 30px;
+      font-weight: bold;
+      color: #263238;
+    }
+
+    .historico h2 {
+      margin: 0 0 20px;
+      font-size: 19px;
+    }
+
+    .tabela-container {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 650px;
+    }
+
+    th,
+    td {
+      padding: 14px;
+      text-align: left;
+      border-bottom: 1px solid #edf0f2;
+      font-size: 14px;
+    }
+
+    th {
+      color: #718096;
+      font-weight: 600;
+      background: #fafbfc;
+    }
+
+    .mensagem {
+      text-align: center;
+      padding: 30px;
+      color: #718096;
+    }
+
+    @media (max-width: 700px) {
       body {
-        font-family: Arial, sans-serif;
-        margin: 40px;
-        background: #f3f5f3;
-      }
-
-      h1 {
-        margin-bottom: 30px;
+        padding: 20px;
       }
 
       .cards {
-        display: flex;
-        gap: 20px;
-        flex-wrap: wrap;
+        grid-template-columns: 1fr;
       }
+    }
+  </style>
+</head>
 
-      .card {
-        background: white;
-        padding: 25px;
-        border-radius: 12px;
-        min-width: 200px;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-      }
-
-      .valor {
-        font-size: 28px;
-        font-weight: bold;
-      }
-
-      table {
-        margin-top: 30px;
-        border-collapse: collapse;
-        width: 100%;
-        background: white;
-      }
-
-      th,
-      td {
-        padding: 12px;
-        border: 1px solid #ddd;
-        text-align: center;
-      }
-
-      #btnColetar {
-        margin: 10px 0px;
-        padding: 10px 20px;
-        border-radius: 5px;
-        border: 1px solid #dbd6d6;
-        cursor: pointer;
-      }
-
-      #btnColetar:hover {
-        background-color: rgb(155, 185, 222);
-      }
-    </style>
-  </head>
-
-  <body>
+<body>
+  <header>
     <h1>🌱 Monitoramento Agrícola</h1>
+    <p>Acompanhamento das condições ambientais da plantação.</p>
 
-    <div class="cards">
-      <div class="card">
-        <h3>🌡 Temperatura média</h3>
-        <div class="valor" id="temperatura">--</div>
-      </div>
-
-      <div class="card">
-        <h3>💧 Umidade média</h3>
-        <div class="valor" id="umidade">--</div>
-      </div>
-
-      <div class="card">
-        <h3>☀️ Incidência solar</h3>
-        <div class="valor" id="solar">--</div>
-      </div>
+    <div class="status" id="status">
+      Conectando à Cloud...
     </div>
-    <button id="btnColetar">🔄 Pedir nova leitura</button>
-    <h2>Histórico</h2>
+  </header>
 
-    <table>
-      <thead>
-        <tr>
-          <th>Data</th>
-          <th>Temperatura</th>
-          <th>Umidade</th>
-          <th>Incidência Solar</th>
-        </tr>
-      </thead>
+  <section class="cards">
+    <div class="card">
+      <h3>🌡 Temperatura média</h3>
+      <div class="valor" id="temperatura">-- °C</div>
+    </div>
 
-      <tbody id="historico"></tbody>
-    </table>
+    <div class="card">
+      <h3>💧 Umidade média</h3>
+      <div class="valor" id="umidade">-- %</div>
+    </div>
 
-    <script>
-      async function atualizar() {
-        const resposta = await fetch("/api/dados");
+    <div class="card">
+      <h3>☀️ Incidência solar</h3>
+      <div class="valor" id="solar">-- W/m²</div>
+    </div>
+  </section>
 
-        const dados = await resposta.json();
+  <section class="historico">
+    <h2>Histórico de medições</h2>
 
-        const ultimo = dados[dados.length - 1];
+    <div class="tabela-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Edge</th>
+            <th>Temperatura</th>
+            <th>Umidade</th>
+            <th>Incidência solar</th>
+          </tr>
+        </thead>
 
-        if (!ultimo) {
+        <tbody id="historico">
+          <tr>
+            <td colspan="5" class="mensagem">
+              Aguardando medições...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    const API_URL = "http://localhost:5000/eventos";
+
+    async function atualizar() {
+      const status = document.getElementById("status");
+
+      try {
+        const resposta = await fetch(API_URL);
+
+        if (!resposta.ok) {
+          throw new Error("Não foi possível consultar a API.");
+        }
+
+        const eventos = await resposta.json();
+
+        if (!Array.isArray(eventos)) {
+          throw new Error("Formato de resposta inválido.");
+        }
+
+        const medicoes = eventos.flatMap((evento) =>
+          (evento.medicoes || []).map((medicao) => ({
+            ...medicao,
+            data: evento.data,
+          })),
+        );
+
+        if (medicoes.length === 0) {
+          status.textContent = "Conectado à Cloud. Aguardando eventos.";
+          document.getElementById("historico").innerHTML = `
+              <tr>
+                <td colspan="5" class="mensagem">
+                  Nenhuma medição recebida até o momento.
+                </td>
+              </tr>
+            `;
           return;
         }
 
+        const ultimaData = eventos[eventos.length - 1];
+        const medicoesRecentes = ultimaData.medicoes || [];
+
+        const media = (campo) =>
+          medicoesRecentes.reduce(
+            (soma, item) => soma + Number(item[campo] || 0),
+            0,
+          ) / medicoesRecentes.length;
+
         document.getElementById("temperatura").textContent =
-          ultimo.temperaturaMedia + " °C";
+          media("temperaturaMedia").toFixed(1) + " °C";
 
         document.getElementById("umidade").textContent =
-          ultimo.umidadeMedia + " %";
+          media("umidadeMedia").toFixed(1) + " %";
 
         document.getElementById("solar").textContent =
-          ultimo.incidenciaSolarMedia + " W/m²";
+          media("incidenciaSolarMedia").toFixed(1) + " W/m²";
 
         const tabela = document.getElementById("historico");
-
         tabela.innerHTML = "";
 
-        [...dados].reverse().forEach((item) => {
+        [...medicoes].reverse().forEach((item) => {
           const linha = document.createElement("tr");
 
-          linha.innerHTML = `
-     <td>${new Date(item.data).toLocaleString("pt-BR", {
-       day: "2-digit",
-       month: "2-digit",
-       year: "numeric",
-       hour: "2-digit",
-       minute: "2-digit",
-     })}hs</td>
-      <td>${item.temperaturaMedia} °C</td>
-      <td>${item.umidadeMedia} %</td>
-      <td>${item.incidenciaSolarMedia} W/m²</td>
-    `;
+          const data = new Date(item.data).toLocaleString("pt-BR");
+
+          const valores = [
+            data,
+            item.edge,
+            Number(item.temperaturaMedia).toFixed(1) + " °C",
+            Number(item.umidadeMedia).toFixed(1) + " %",
+            Number(item.incidenciaSolarMedia).toFixed(1) + " W/m²",
+          ];
+
+          valores.forEach((valor) => {
+            const coluna = document.createElement("td");
+            coluna.textContent = valor;
+            linha.appendChild(coluna);
+          });
 
           tabela.appendChild(linha);
         });
+
+        status.textContent =
+          "Conectado à Cloud • Última atualização: " +
+          new Date().toLocaleTimeString("pt-BR");
+      } catch (erro) {
+        status.textContent = "Não foi possível conectar à API da Cloud.";
+        console.error("Erro ao atualizar Dashboard:", erro);
       }
+    }
 
-      // Dispara uma nova coleta no gateway e atualiza a tela em seguida
-      async function pedirNovaLeitura() {
-        const botao = document.getElementById("btnColetar");
+    atualizar();
+    setInterval(atualizar, 3000);
+  </script>
+</body>
 
-        botao.disabled = true;
-        botao.textContent = "Coletando...";
-
-        try {
-          await fetch("/api/coletar", { method: "POST" });
-
-          await atualizar();
-        } finally {
-          botao.disabled = false;
-          botao.textContent = "🔄 Pedir nova leitura";
-        }
-      }
-
-      document
-        .getElementById("btnColetar")
-        .addEventListener("click", pedirNovaLeitura);
-
-      atualizar();
-
-      setInterval(atualizar, 3000);
-    </script>
-  </body>
 </html>
