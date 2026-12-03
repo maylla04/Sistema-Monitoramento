@@ -3,6 +3,7 @@ import * as path from "path";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import { publicar } from "../intermediario/kafka";
+import { iniciarServidorLocal } from "./servidorLocal";
 
 // Os Edges que o FOG consulta por socket.
 // O host pode ser definido por variável de ambiente (EDGE1_HOST, EDGE2_HOST),
@@ -71,6 +72,9 @@ type Anomalia = {
 
 // Histórico de anomalias detectadas pelo FOG
 const historicoAnomalias: (Anomalia & { data: string })[] = [];
+
+// Últimas médias coletadas dos Edges (para o Servidor Local)
+let ultimasMedicoes: object[] = [];
 
 // Consulta um Edge por socket e retorna a última média dele
 function consultarEdge(host: string, port: number): Promise<MediaEdge> {
@@ -228,6 +232,7 @@ async function coletarDados() {
   if (medicoes.length === 0) {
     return;
   }
+  ultimasMedicoes = medicoes;
 
    try {
     await publicar("leituras-sensores", {
@@ -269,4 +274,8 @@ async function iniciar() {
 }
 
 console.log("FOG iniciado");
+iniciarServidorLocal(
+  () => historicoAnomalias,
+  () => ultimasMedicoes,
+);
 iniciar();
