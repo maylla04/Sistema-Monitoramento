@@ -6,6 +6,7 @@ Sistema de monitoramento agrícola distribuído, com sensores simulados que alim
 |---|---|
 | **Versão 1** | Sensores TCP + um gateway que calcula as médias localmente e serve a interface web |
 | **Versão 2** | Dois Edges, cálculo de média e análise de anomalias em microserviços gRPC, e uma camada FOG com gatilhos |
+| **Versão 3** | Acrescenta o Kafka (publish/subscribe) e a camada Cloud: ingestão, persistência, API REST e dashboard |
 
 ## Pré-requisitos (as duas versões)
 
@@ -267,3 +268,42 @@ src/
 └── interface/
     └── index.html               # Interface web de monitoramento
 ```
+
+## Versão 3: Kafka e Cloud
+
+Parte da Versão 2 (Sensores, Edges, serviços gRPC e FOG) e completa as camadas do diagrama Smart Farm: o FOG passa a **publicar** as leituras num broker Kafka (comunicação indireta) e a **Cloud** assina o tópico, grava os eventos e os disponibiliza por API para o Dashboard.
+
+### Arquitetura
+
+```
+Sensores --TCP--> Edge 1 / Edge 2 --gRPC--> Serviço de média
+FOG --socket--> Edge 1 e Edge 2
+FOG --gRPC----> Serviço de anomalias
+FOG --publica--> Kafka (tópico leituras-sensores)
+
+Kafka --assina--> Ingestão de Eventos --grava--> Persistência (dados/eventos.jsonl)
+Persistência <--lê-- API REST (:5000) <--HTTP-- Dashboard Web
+```
+
+Em desenvolvimento: Atuadores (o FOG aciona por socket), Servidor Local e cliente mobile.
+
+#### Intermediário (Kafka)
+
+`src/intermediario/kafka.ts`: producer usado pelo FOG. Publica no tópico `leituras-sensores` um JSON com a data e as médias de cada Edge. Se o Kafka estiver fora do ar, o FOG registra o erro e segue coletando e analisando anomalias normalmente.
+
+#### Cloud
+
+- **Ingestão de Eventos** (`src/cloud/ingestao.ts`): consumer que assina `leituras-sensores` e envia cada evento à persistência.
+- **Persistência** (`src/cloud/persistencia.ts`): grava os eventos em `dados/eventos.jsonl` (um JSON por linha) e os lê de volta.
+- **API REST** (`src/cloud/api.ts`):
+  - `GET /eventos` — histórico completo
+  - `GET /eventos/ultimo` — evento mais recente
+- **Dashboard Web** (`src/cloud/dashboard/index.html`): tabela com o histórico, mais recente no topo, atualizada a cada 5 segundos.
+
+### Portas (novas na Versão 3)
+
+| Componente | Porta | Protocolo |
+|---|---|---|
+| Kafka (broker) | 9092 | Kafka |
+| API REST | 5000 | HTTP |
+| Atuador (em desenvolvimento) | 6000 | TCP (socket) |
