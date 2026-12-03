@@ -1,4 +1,5 @@
 import { Kafka } from "kafkajs";
+import { salvarEvento } from "./persistencia";
 
 const kafka = new Kafka({
   clientId: "ingestao-eventos",
@@ -17,7 +18,7 @@ async function iniciar() {
     eachMessage: async ({ message }) => {
       const evento = JSON.parse(message.value!.toString());
       console.log("INGESTÃO: evento recebido:", evento);
-      // próxima etapa: gravar na Persistência
+      salvarEvento(evento);
     },
   });
 }

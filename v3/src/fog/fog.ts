@@ -2,7 +2,7 @@ import * as net from "net";
 import * as path from "path";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import { publicar } from "../kafka/kafka";
+import { publicar } from "../intermediario/kafka";
 
 // Os Edges que o FOG consulta por socket.
 // O host pode ser definido por variável de ambiente (EDGE1_HOST, EDGE2_HOST),
@@ -189,7 +189,7 @@ async function coletarDados() {
   if (medicoes.length === 0) {
     return;
   }
-  
+
    try {
     await publicar("leituras-sensores", {
       data: new Date().toISOString(),
