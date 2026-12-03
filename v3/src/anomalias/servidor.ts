@@ -27,6 +27,40 @@ const LIMITES = {
   incidenciaSolarMaxima: 850,
 };
 
+type EstadoAtuadores = {
+  irrigacao: boolean;
+  ventilacao: boolean;
+  sombreamento: boolean;
+};
+
+const estadoAtuadores: EstadoAtuadores = {
+  irrigacao: false,
+  ventilacao: false,
+  sombreamento: false,
+};
+
+function acionarAtuador(acao: string, edge: string) {
+  switch (acao) {
+    case "LIGAR_IRRIGACAO":
+      estadoAtuadores.irrigacao = true;
+      console.log(`[ATUADOR] ${edge}: válvula de irrigação ABERTA`);
+      break;
+
+    case "LIGAR_VENTILACAO":
+      estadoAtuadores.ventilacao = true;
+      console.log(`[ATUADOR] ${edge}: ventilação LIGADA`);
+      break;
+
+    case "ACIONAR_SOMBREAMENTO":
+      estadoAtuadores.sombreamento = true;
+      console.log(`[ATUADOR] ${edge}: sistema de sombreamento ATIVADO`);
+      break;
+
+    default:
+      console.log(`[ATUADOR] Comando desconhecido: ${acao}`);
+  }
+}
+
 function analisarAnomalias(call: any, callback: any) {
   const medicoes = call.request.medicoes;
 
@@ -74,13 +108,15 @@ function analisarAnomalias(call: any, callback: any) {
     }
   }
 
+  for (const anomalia of anomalias) {
+    acionarAtuador(anomalia.acao, anomalia.edge);
+  }
+
   console.log(
     `Medições recebidas: ${medicoes.length} | Anomalias encontradas: ${anomalias.length}`,
   );
-
   callback(null, { anomalias });
 }
-
 
 const servidor = new grpc.Server();
 
