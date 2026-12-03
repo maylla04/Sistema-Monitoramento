@@ -307,3 +307,140 @@ Em desenvolvimento: Atuadores (o FOG aciona por socket), Servidor Local e client
 | Kafka (broker) | 9092 | Kafka |
 | API REST | 5000 | HTTP |
 | Atuador (em desenvolvimento) | 6000 | TCP (socket) |
+
+### Tecnologias (novas na Versão 3)
+
+- [Apache Kafka](https://kafka.apache.org/) (via Docker) e [kafkajs](https://kafka.js.org/) para publish/subscribe
+- Docker e Docker Compose
+
+### Pré-requisitos (novos na Versão 3)
+
+- Docker Desktop instalado e **em execução**
+- Dependências instaladas na pasta `v3`:
+
+```
+npm install
+```
+
+### Como executar
+
+Cada comando roda em um terminal separado, a partir da raiz da `v3`. Os passos 2 a 8 são os mesmos da Versão 2.
+
+#### 1. Kafka
+
+```
+docker compose up -d
+docker ps
+```
+
+O container `kafka` deve aparecer com status `Up`. Aguarde cerca de 15 segundos antes de seguir.
+
+#### 2. Serviço de média, sensores e Edges (Versão 2)
+
+Suba, nesta ordem: serviço de média, sensores S1 a S3, Edge 1, sensores S4 a S6, Edge 2 e serviço de anomalias, conforme os passos da Versão 2.
+
+#### 3. Ingestão de Eventos
+
+```
+npx tsx src/cloud/ingestao.ts
+```
+
+Deve exibir `INGESTÃO: aguardando leituras do Kafka...`.
+
+#### 4. API REST
+
+```
+npx tsx src/cloud/api.ts
+```
+
+#### 5. FOG
+
+```
+npx tsx src/fog/fog.ts
+```
+
+A cada ciclo de 5 segundos, o FOG exibe `Leituras publicadas no Kafka.` e a ingestão exibe o evento recebido.
+
+#### 6. Dashboard Web
+
+Abra o arquivo `src/cloud/dashboard/index.html` no navegador (a API precisa estar rodando).
+
+Também é possível conferir os dados direto na API: `http://localhost:5000/eventos`.
+
+### Executando em máquinas diferentes (novas variáveis)
+
+| Variável | Usada por | O que indica |
+|---|---|---|
+| `KAFKA_BROKER` | FOG e Ingestão | Endereço do Kafka (padrão `localhost:9092`) |
+| `API_PORT` | API | Porta da API (padrão `5000`) |
+
+Exemplo no PowerShell, na máquina do FOG:
+
+```powershell
+$env:KAFKA_BROKER="192.168.0.30:9092"
+npx tsx src/fog/fog.ts
+```
+
+Se o Kafka rodar em outra máquina, o broker precisa **anunciar o IP dela**. No `docker-compose.yml` dessa máquina, troque `192.168.0.30` pelo IP real:
+
+```yaml
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://192.168.0.30:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+```
+
+Libere a porta `9092` no firewall dessa máquina.
+
+### Estrutura do projeto
+
+```
+v3/
+├── docker-compose.yml           # Kafka (broker em modo KRaft)
+├── .gitignore                   # node_modules/ e dados/
+├── dados/
+│   └── eventos.jsonl            # Persistência (criada ao rodar)
+└── src/
+    ├── sensores2/
+    │   └── sensor.ts            # Sensor TCP individual (S1 a S6)
+    ├── gateway/
+    │   └── gateway.ts           # Edge 1: coleta S1-S3, serve a interface web
+    ├── gateway2/
+    │   └── gateway2.ts          # Edge 2: coleta S4-S6
+    ├── calculo/
+    │   ├── calcularMedia.proto  # Contrato gRPC do serviço de média
+    │   └── servidor.ts          # Serviço de média
+    ├── anomalias/
+    │   ├── analiseAnomalias.proto  # Contrato gRPC do serviço de anomalias
+    │   └── servidor.ts          # Serviço de anomalias
+    ├── fog/
+    │   └── fog.ts               # FOG: consulta os Edges, aciona gatilhos e publica no Kafka
+    ├── intermediario/
+    │   └── kafka.ts             # Producer do Kafka
+    ├── atuadores/
+    │   └── atuador.ts           # Atuador (servidor socket)
+    ├── cloud/
+    │   ├── ingestao.ts          # Consumer do Kafka (Ingestão de Eventos)
+    │   ├── persistencia.ts      # Grava e lê eventos (jsonl)
+    │   ├── api.ts               # API REST
+    │   └── dashboard/
+    │       └── index.html       # Dashboard Web
+    ├── modelos/
+    │   └── leituraSensor.ts     # Classe LeituraSensor
+    └── interface/
+        └── index.html           # Interface web do Edge 1
+```
