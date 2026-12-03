@@ -405,3 +405,42 @@ services:
 ```
 
 Libere a porta `9092` no firewall dessa máquina.
+
+### Estrutura do projeto
+
+```
+v3/
+├── docker-compose.yml           # Kafka (broker em modo KRaft)
+├── .gitignore                   # node_modules/ e dados/
+├── dados/
+│   └── eventos.jsonl            # Persistência (criada ao rodar)
+└── src/
+    ├── sensores2/
+    │   └── sensor.ts            # Sensor TCP individual (S1 a S6)
+    ├── gateway/
+    │   └── gateway.ts           # Edge 1: coleta S1-S3, serve a interface web
+    ├── gateway2/
+    │   └── gateway2.ts          # Edge 2: coleta S4-S6
+    ├── calculo/
+    │   ├── calcularMedia.proto  # Contrato gRPC do serviço de média
+    │   └── servidor.ts          # Serviço de média
+    ├── anomalias/
+    │   ├── analiseAnomalias.proto  # Contrato gRPC do serviço de anomalias
+    │   └── servidor.ts          # Serviço de anomalias
+    ├── fog/
+    │   └── fog.ts               # FOG: consulta os Edges, aciona gatilhos e publica no Kafka
+    ├── intermediario/
+    │   └── kafka.ts             # Producer do Kafka
+    ├── atuadores/
+    │   └── atuador.ts           # Atuador (servidor socket)
+    ├── cloud/
+    │   ├── ingestao.ts          # Consumer do Kafka (Ingestão de Eventos)
+    │   ├── persistencia.ts      # Grava e lê eventos (jsonl)
+    │   ├── api.ts               # API REST
+    │   └── dashboard/
+    │       └── index.html       # Dashboard Web
+    ├── modelos/
+    │   └── leituraSensor.ts     # Classe LeituraSensor
+    └── interface/
+        └── index.html           # Interface web do Edge 1
+```
