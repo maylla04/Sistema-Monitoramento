@@ -2,6 +2,8 @@ import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import * as path from "path";
 
+// Carrega o contrato .proto, o mesmo arquivo que o Fog usa. É isso que
+// garante que as duas pontas concordam no formato das mensagens.
 const caminhoProto = path.join(
   process.cwd(),
   "src",
@@ -20,7 +22,8 @@ const definicao = protoLoader.loadSync(caminhoProto, {
 const pacote = grpc.loadPackageDefinition(definicao) as any;
 const servico = pacote.anomalias.AnomaliaService;
 
-// Limites que definem o que é uma anomalia (ajuste como quiser)
+// Valores que definem o que é uma anomalia. Pra testar, dá pra mexer aqui
+// (ex: subir umidadeMinima pra 100 e forçar uma anomalia de umidade baixa).
 const LIMITES = {
   umidadeMinima: 55,
   temperaturaMaxima: 30,
@@ -33,6 +36,8 @@ type EstadoAtuadores = {
   sombreamento: boolean;
 };
 
+// Guarda se cada atuador está ligado. É uma simulação da versão 2: na versão 3
+// quem executa a ação de verdade é o Atuador (porta 6000), comandado pelo Fog.
 const estadoAtuadores: EstadoAtuadores = {
   irrigacao: false,
   ventilacao: false,
@@ -61,9 +66,12 @@ function acionarAtuador(acao: string, edge: string) {
   }
 }
 
+// É o método remoto que o Fog chama. O call.request traz o que o Fog enviou
+// (as médias dos Edges) e o callback devolve a resposta pra ele.
 function analisarAnomalias(call: any, callback: any) {
   const medicoes = call.request.medicoes;
 
+  // sem medição não tem o que analisar, devolve erro de argumento inválido
   if (!medicoes || medicoes.length === 0) {
     callback({
       code: grpc.status.INVALID_ARGUMENT,
@@ -79,6 +87,8 @@ function analisarAnomalias(call: any, callback: any) {
     acao: string;
   }[] = [];
 
+  // Compara a média de cada Edge com os limites. Cada anomalia sai com a
+  // "acao" sugerida, que é o que o Fog usa pra escolher o gatilho.
   for (const medicao of medicoes) {
     if (medicao.umidadeMedia < LIMITES.umidadeMinima) {
       anomalias.push({
@@ -120,10 +130,14 @@ function analisarAnomalias(call: any, callback: any) {
 
 const servidor = new grpc.Server();
 
+// Liga a função ao método do contrato: quando chegar uma chamada
+// analisarAnomalias, é essa função que responde.
 servidor.addService(servico.service, {
   analisarAnomalias,
 });
 
+// 0.0.0.0 aceita conexão de outras máquinas (e não só de localhost), o que
+// é necessário pra rodar o serviço numa máquina separada. Sem TLS.
 servidor.bindAsync(
   "0.0.0.0:50052",
   grpc.ServerCredentials.createInsecure(),
