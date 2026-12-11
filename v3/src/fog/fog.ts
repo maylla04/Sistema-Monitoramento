@@ -125,7 +125,7 @@ function analisarAnomalias(
   }[],
 ): Promise<Anomalia[]> {
   return new Promise((resolve, reject) => {
-    clienteAnomalias.analisarAnomalias(
+    clienteAnomalias.analisarAnomalias( //stub
       { medicoes },
       (erro: grpc.ServiceError | null, resposta: any) => {
         if (erro) {

@@ -23,7 +23,7 @@ export async function publicar(topico: string, mensagem: object) {
   if (!conectado) {
     await producer.connect();
     conectado = true;
-  }
+  } 
   await producer.send({
     topic: topico,
     messages: [{ value: JSON.stringify(mensagem) }],
