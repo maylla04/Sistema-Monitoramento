@@ -2,12 +2,18 @@ syntax = "proto3";
 
 package anomalias;
 
+// Contrato do serviço: é o combinado entre o Fog (cliente) e o serviço de
+// anomalias (servidor). Os dois leem este mesmo arquivo.
 service AnomaliaService {
+  // Método remoto: o Fog manda as médias e recebe as anomalias encontradas
   rpc AnalisarAnomalias (MedicoesRequest) returns (AnomaliasResponse);
 }
+
 //Medicao é a média de um Edge: 
 //o nome dele (edge) mais as três médias. 
 //O FOG manda uma Medicao por Edge.
+// Os números (= 1, = 2...) identificam cada campo na mensagem enviada pela
+// rede. Não são valores, são as "etiquetas" dos campos.
 message Medicao {
   string edge = 1;
   double temperaturaMedia = 2;
@@ -15,10 +21,13 @@ message Medicao {
   double incidenciaSolarMedia = 4;
 }
 
+// Mensagem de ida: "repeated" quer dizer lista, então vai uma Medicao por Edge
 message MedicoesRequest {
   repeated Medicao medicoes = 1;
 }
 
+// Uma anomalia encontrada. O tipo é a categoria (ex: UMIDADE_BAIXA) e a acao é
+// o que o Fog deve fazer (ex: LIGAR_IRRIGACAO)
 message Anomalia {
   string edge = 1;
   string tipo = 2;
@@ -26,6 +35,7 @@ message Anomalia {
   string acao = 4;
 }
 
+// Mensagem de volta: lista de anomalias (vazia se estiver tudo dentro dos limites)
 message AnomaliasResponse {
   repeated Anomalia anomalias = 1;
 }
