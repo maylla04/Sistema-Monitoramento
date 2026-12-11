@@ -7,10 +7,7 @@ import { LeituraSensor } from "../modelos/leituraSensor.js";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 
-// Aqui estamos dizendo: O Gateway conhece três conjuntos de sensores.
-// O host de cada sensor pode ser definido por variável de ambiente,
-// assim cada sensor pode rodar em uma máquina diferente na rede
-// (basta exportar SENSOR1_HOST, SENSOR2_HOST, SENSOR3_HOST antes de iniciar o gateway).
+// Lista os sensores S1, S2 e S3, com seus endereços IP e portas TCP.
 const sensores = [
   {
     nome: "S1",
@@ -33,6 +30,7 @@ const sensores = [
 const mediaHost = process.env.MEDIA_HOST || "localhost";
 const mediaPort = Number(process.env.MEDIA_PORT) || 50051;
 
+// Localiza o arquivo Proto que define o serviço de cálculo.
 const caminhoProto = path.join(
   process.cwd(),
   "src",
@@ -40,6 +38,7 @@ const caminhoProto = path.join(
   "calcularMedia.proto",
 );
 
+// Carrega as definições do serviço gRPC.
 const definicao = protoLoader.loadSync(caminhoProto, {
   keepCase: true,
   longs: String,
@@ -50,11 +49,13 @@ const definicao = protoLoader.loadSync(caminhoProto, {
 
 const pacote = grpc.loadPackageDefinition(definicao) as any;
 
+// Carrega as definições do serviço gRPC.
 const clienteRPC = new pacote.calculo.CalculoService(
   `${mediaHost}:${mediaPort}`,
   grpc.credentials.createInsecure(),
 );
 
+// Armazena as médias calculadas e a data de cada coleta.
 const historico: {
   data: string;
   umidadeMedia: number;
@@ -62,10 +63,11 @@ const historico: {
   incidenciaSolarMedia: number;
 }[] = [];
 
-// Servidor socket do Edge: o FOG se conecta aqui para pegar a última média
+// Define a identificação do primeiro Edge e sua porta de comunicação com o FOG.
 const edgeNome = "EDGE1";
 const edgePort = 4001;
 
+// Cria o servidor TCP que recebe solicitações do FOG.
 const edgeServer = net.createServer((socket: net.Socket) => {
   socket.on("data", (data: Buffer) => {
     if (data.toString("utf8").trim() !== "GET_DATA") {
@@ -78,6 +80,7 @@ const edgeServer = net.createServer((socket: net.Socket) => {
       ? { edge: edgeNome, ...ultimo }
       : { edge: edgeNome, semDados: true };
 
+    // Retorna os dados do Edge ao FOG em formato JSON.
     socket.write(JSON.stringify(resposta));
     socket.end();
   });
@@ -89,7 +92,7 @@ edgeServer.listen(edgePort, "0.0.0.0", () => {
   console.log(`${edgeNome} aguardando o FOG na porta ${edgePort}`);
 });
 
-// Consulta um sensor e retorna sua leitura
+// Conecta a um sensor por TCP e retorna sua leitura.
 function consultarSensor(host: string, port: number): Promise<LeituraSensor> {
   // Cria uma Promise para esperar a resposta do sensor
   return new Promise((resolve, reject) => {

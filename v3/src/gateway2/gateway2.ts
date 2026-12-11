@@ -1,10 +1,10 @@
-import * as net from "net";
-import * as path from "path";
-import * as grpc from "@grpc/grpc-js";
-import * as protoLoader from "@grpc/proto-loader";
-import { LeituraSensor } from "../modelos/leituraSensor.js";
+import * as net from "net"; // Permite comunicação TCP com sensores e FOG.
+import * as path from "path"; // Monta caminhos dos arquivos do projeto.
+import * as grpc from "@grpc/grpc-js"; // Permite comunicação com serviços gRPC.
+import * as protoLoader from "@grpc/proto-loader"; // Carrega a definição do serviço gRPC.
+import { LeituraSensor } from "../modelos/leituraSensor.js"; // Define a estrutura dos dados dos sensores.
 
-// Sensores do segundo Edge
+// Lista os sensores S4, S5 e S6, com seus endereços e portas de conexão.
 const sensores = [
   {
     nome: "S4",
@@ -23,11 +23,11 @@ const sensores = [
   },
 ];
 
-// Endereço do microserviço RPC compartilhado
+// Define o endereço e a porta do servidor gRPC responsável pelo cálculo das médias.
 const mediaHost = process.env.MEDIA_HOST || "localhost";
 const mediaPort = Number(process.env.MEDIA_PORT) || 50051;
 
-// Carrega a definição do serviço RPC já existente
+// Localiza o arquivo .proto que descreve os métodos e mensagens do serviço gRPC.
 const caminhoProto = path.join(
   process.cwd(),
   "src",
@@ -35,6 +35,7 @@ const caminhoProto = path.join(
   "calcularMedia.proto",
 );
 
+// Carrega as definições do Proto e configura como os dados serão interpretados.
 const definicao = protoLoader.loadSync(caminhoProto, {
   keepCase: true,
   longs: String,
@@ -43,13 +44,16 @@ const definicao = protoLoader.loadSync(caminhoProto, {
   oneofs: true,
 });
 
+// Transforma a definição carregada em um pacote utilizável pelo cliente gRPC.
 const pacote = grpc.loadPackageDefinition(definicao) as any;
 
+// Cria o cliente gRPC para solicitar o cálculo das médias ao servidor remoto.
 const clienteRPC = new pacote.calculo.CalculoService(
   `${mediaHost}:${mediaPort}`,
   grpc.credentials.createInsecure(),
 );
 
+// Armazena o histórico das médias calculadas pelo segundo Gateway.
 const historico: {
   data: string;
   umidadeMedia: number;
@@ -57,9 +61,11 @@ const historico: {
   incidenciaSolarMedia: number;
 }[] = [];
 
+// Identifica o segundo Edge e define a porta TCP utilizada pelo FOG.
 const edgeNome = "EDGE2";
 const edgePort = 4002;
 
+// Cria um servidor TCP que recebe solicitações do FOG.
 const edgeServer = net.createServer((socket: net.Socket) => {
   socket.on("data", (data: Buffer) => {
     if (data.toString("utf8").trim() !== "GET_DATA") {
@@ -79,25 +85,29 @@ const edgeServer = net.createServer((socket: net.Socket) => {
   socket.on("error", () => {});
 });
 
+// Inicia o servidor TCP na porta 4002, permitindo conexões de outras máquinas.
 edgeServer.listen(edgePort, "0.0.0.0", () => {
   console.log(`${edgeNome} aguardando o FOG na porta ${edgePort}`);
 });
 
-// Consulta um sensor por TCP
+// Consulta um sensor por TCP  e retorna sua leitura.
 function consultarSensor(host: string, port: number): Promise<LeituraSensor> {
   return new Promise((resolve, reject) => {
     const client = net.createConnection({ host, port });
     let dadosRecebidos = "";
 
+    // Estabelece a conexão TCP com o sensor.
     client.on("connect", () => {
       console.log(`Conectado ao sensor na porta ${port}`);
       client.write("GET_DATA");
     });
 
+    // Armazena os dados recebidos do sensor.
     client.on("data", (data: Buffer) => {
       dadosRecebidos += data.toString("utf8");
     });
 
+    // Quando a conexão termina, converte o JSON recebido em objeto.
     client.on("end", () => {
       try {
         resolve(JSON.parse(dadosRecebidos));
@@ -133,8 +143,7 @@ function consultarMedia(leituras: LeituraSensor[]): Promise<{
   });
 }
 
-// Coleta os dados do segundo Edge
-
+// Executa o processo de coleta, cálculo e armazenamento das médias do segundo Edge.
 async function coletarDados() {
   console.log("\n==============================");
   console.log("INICIANDO SEGUNDO GATEWAY");
@@ -143,6 +152,7 @@ async function coletarDados() {
   try {
     const leituras: LeituraSensor[] = [];
 
+    // Percorre os sensores, consulta cada um e armazena suas leituras.
     for (const sensor of sensores) {
       const leitura = await consultarSensor(sensor.host, sensor.port);
 
@@ -155,11 +165,13 @@ async function coletarDados() {
       );
     }
 
+    // Solicita ao servidor gRPC o cálculo das médias.
     const medias = await consultarMedia(leituras);
 
     console.log("Médias do segundo Edge recebidas pelo RPC:");
     console.log(medias);
 
+    // Armazena as médias e a data da coleta no histórico do Edge.
     historico.push({
       data: new Date().toISOString(),
       temperaturaMedia: medias.temperaturaMedia,
