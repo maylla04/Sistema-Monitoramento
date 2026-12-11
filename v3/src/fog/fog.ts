@@ -5,9 +5,9 @@ import * as protoLoader from "@grpc/proto-loader";
 import { publicar } from "../intermediario/kafka";
 import { iniciarServidorLocal } from "./servidorLocal";
 
-// Os Edges que o FOG consulta por socket.
-// O host pode ser definido por variável de ambiente (EDGE1_HOST, EDGE2_HOST),
-// assim cada Edge pode estar em uma máquina diferente.
+// Os dois Edges que o Fog consulta por socket.
+// Usei variável de ambiente pro host porque cada Edge pode estar numa
+// máquina diferente, aí não preciso mexer no código pra trocar o IP.
 const edges = [
   {
     nome: "EDGE1",
@@ -21,17 +21,18 @@ const edges = [
   },
 ];
 
-// Intervalo entre uma coleta e a próxima (em milissegundos)
+// de quanto em quanto tempo o Fog coleta (5 segundos)
 const INTERVALO = 5000;
 
-// Cliente gRPC do microserviço de análise de anomalias
+// onde estão o serviço de anomalias (gRPC) e o Atuador (socket)
 const anomaliasHost = process.env.ANOMALIAS_HOST || "localhost";
 const anomaliasPort = Number(process.env.ANOMALIAS_PORT) || 50052;
 
-// Atuador (servidor socket que executa as ações)
 const atuadorHost = process.env.ATUADOR_HOST || "localhost";
 const atuadorPort = Number(process.env.ATUADOR_PORT) || 6000;
 
+// O .proto é o contrato do gRPC (diz quais métodos existem e o formato
+// das mensagens). Como uso process.cwd(), preciso rodar o Fog da raiz da v3.
 const caminhoProto = path.join(
   process.cwd(),
   "src",
@@ -49,6 +50,8 @@ const definicao = protoLoader.loadSync(caminhoProto, {
 
 const pacote = grpc.loadPackageDefinition(definicao) as any;
 
+// Esse cliente é o "stub": é como se o serviço de anomalias fosse um
+// objeto local, mas na real cada chamada vai pela rede até ele.
 const clienteAnomalias = new pacote.anomalias.AnomaliaService(
   `${anomaliasHost}:${anomaliasPort}`,
   grpc.credentials.createInsecure(),
@@ -70,19 +73,18 @@ type Anomalia = {
   acao: string;
 };
 
-// Histórico de anomalias detectadas pelo FOG
+// guardo aqui o que o Servidor Local mostra nas rotas /anomalias e /medicoes
 const historicoAnomalias: (Anomalia & { data: string })[] = [];
-
-// Últimas médias coletadas dos Edges (para o Servidor Local)
 let ultimasMedicoes: object[] = [];
 
-// Consulta um Edge por socket e retorna a última média dele
+// Aqui o Fog é o cliente (C) e o Edge é o servidor (S).
+// Conecto, mando GET_DATA e espero a média de volta.
 function consultarEdge(host: string, port: number): Promise<MediaEdge> {
   return new Promise((resolve, reject) => {
     const client = net.createConnection({ host, port });
     let dadosRecebidos = "";
 
-    // Se o Edge não responder em 3 segundos, desiste
+    // se o Edge não responder em 3 segundos eu desisto
     client.setTimeout(3000, () => {
       client.destroy(new Error("tempo esgotado"));
     });
@@ -91,10 +93,12 @@ function consultarEdge(host: string, port: number): Promise<MediaEdge> {
       client.write("GET_DATA");
     });
 
+    // o TCP pode mandar a resposta em pedaços, então vou juntando tudo
     client.on("data", (data: Buffer) => {
       dadosRecebidos += data.toString("utf8");
     });
 
+    // só quando o Edge fecha a conexão eu tenho o JSON completo
     client.on("end", () => {
       try {
         resolve(JSON.parse(dadosRecebidos));
@@ -109,7 +113,9 @@ function consultarEdge(host: string, port: number): Promise<MediaEdge> {
   });
 }
 
-// Envia as médias dos Edges ao microserviço de anomalias (RPC)
+// Chamada RPC: mando as médias pro serviço de anomalias e ele devolve
+// as anomalias que achou. Parece uma função normal, mas roda em outro lugar.
+// O gRPC usa callback, por isso embrulhei numa Promise pra usar await.
 function analisarAnomalias(
   medicoes: {
     edge: string;
@@ -132,7 +138,9 @@ function analisarAnomalias(
     );
   });
 }
-// Envia o comando ao Atuador por socket e devolve a resposta dele
+
+// Mesma ideia do consultarEdge, mas pro Atuador: mando o comando em JSON
+// e ele responde OK.
 function enviarComandoAtuador(anomalia: Anomalia): Promise<string> {
   return new Promise((resolve, reject) => {
     const client = net.createConnection({
@@ -159,7 +167,9 @@ function enviarComandoAtuador(anomalia: Anomalia): Promise<string> {
     client.on("error", (erro) => reject(erro));
   });
 }
-// Gatilhos: aqui o FOG reage à anomalia (por enquanto só simula no console)
+
+// Quando acha anomalia, o Fog reage: mostra no console e manda o comando
+// pro Atuador (ex: umidade baixa -> ligar irrigação).
 async function acionarGatilho(anomalia: Anomalia) {
   switch (anomalia.acao) {
     case "LIGAR_IRRIGACAO":
@@ -174,6 +184,8 @@ async function acionarGatilho(anomalia: Anomalia) {
     default:
       console.log(`[GATILHO] Ação desconhecida: ${anomalia.acao}`);
   }
+
+  // se o Atuador estiver fora do ar só registro o erro e sigo o ciclo
   try {
     const resposta = await enviarComandoAtuador(anomalia);
     console.log(`[GATILHO] Atuador respondeu: ${resposta}`);
@@ -190,7 +202,8 @@ async function coletarDados() {
   console.log("FOG: INICIANDO COLETA NOS EDGES");
   console.log("==============================");
 
-  // allSettled: se um Edge cair, os outros continuam sendo lidos
+  // Consulto os dois Edges ao mesmo tempo. Usei allSettled em vez de all
+  // porque se um Edge cair eu ainda quero os dados do outro.
   const resultados = await Promise.allSettled(
     edges.map((edge) => consultarEdge(edge.host, edge.port)),
   );
@@ -205,6 +218,7 @@ async function coletarDados() {
   resultados.forEach((resultado, i) => {
     const nome = edges[i].nome;
 
+    // Edge fora do ar ou sem resposta
     if (resultado.status === "rejected") {
       console.error(`${nome} indisponível:`, resultado.reason?.message);
       return;
@@ -212,6 +226,7 @@ async function coletarDados() {
 
     const media = resultado.value;
 
+    // Edge no ar, mas ainda não coletou nada dos sensores
     if (media.semDados) {
       console.log(`${nome}: ainda sem dados`);
       return;
@@ -228,13 +243,19 @@ async function coletarDados() {
       umidadeMedia: media.umidadeMedia!,
       incidenciaSolarMedia: media.incidenciaSolarMedia!,
     });
-});
+  });
+
+  // se nenhum Edge deu dado, não tem o que publicar nem analisar
   if (medicoes.length === 0) {
     return;
   }
+
   ultimasMedicoes = medicoes;
 
-   try {
+  // Publico no Kafka (comunicação indireta). O Fog só joga no tópico e
+  // não sabe quem vai ler. Deixei num try/catch separado pra, se o Kafka
+  // cair, o resto continuar funcionando.
+  try {
     await publicar("leituras-sensores", {
       data: new Date().toISOString(),
       medicoes,
@@ -244,6 +265,7 @@ async function coletarDados() {
     console.error("Erro ao publicar no Kafka:", erro);
   }
 
+  // Análise de anomalias, também com try/catch próprio
   try {
     const anomalias = await analisarAnomalias(medicoes);
 
@@ -267,15 +289,20 @@ async function coletarDados() {
   }
 }
 
-// Repete a coleta; o próximo ciclo só começa quando o anterior terminar
+// Usei setTimeout em vez de setInterval pro próximo ciclo só começar
+// depois que o anterior terminar (senão podia acumular coleta).
 async function iniciar() {
   await coletarDados();
   setTimeout(iniciar, INTERVALO);
 }
 
 console.log("FOG iniciado");
+
+// Servidor Local: passo funções (e não as variáveis) pra ele sempre
+// pegar o valor mais atual
 iniciarServidorLocal(
   () => historicoAnomalias,
   () => ultimasMedicoes,
 );
+
 iniciar();
