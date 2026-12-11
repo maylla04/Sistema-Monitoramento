@@ -1,18 +1,24 @@
 services:
+  # Define o serviço Kafka que será executado no Docker.
   kafka:
-    image: apache/kafka:3.9.0
-    container_name: kafka
+    image: apache/kafka:3.9.0 # Imagem oficial do Apache Kafka na versão 3.9.0.
+    container_name: kafka # Define o nome do container.
     ports:
-      - "9092:9092"
+      - "9092:9092" # Disponibiliza a porta 9092 para comunicação com o Kafka.
+    # Define as configurações de funcionamento do Kafka.
     environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_NODE_ID: 1 # Identifica o nó do Kafka.
+      KAFKA_PROCESS_ROLES: broker,controller # Define que o Kafka atuará como broker e controller.
+
+      # Define as portas utilizadas para comunicação.
+      # 9092: comunicação com produtores e consumidores.
+      # 9093: comunicação interna do controller.
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_HOST:-localhost}:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_HOST:-localhost}:9092 # Informa o endereço que será anunciado aos clientes.
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER # Define qual listener será utilizado pelo controller.
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT # Define os protocolos de comunicação dos listeners.
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093 # Identifica o controller responsável pelo gerenciamento do cluster.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1 # Define o fator de replicação do tópico interno de offsets.
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1 # Define o fator de replicação dos registros de transações.
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1 # Define o número mínimo de réplicas sincronizadas para transações.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0 # Define o tempo de espera antes do primeiro rebalanceamento dos consumidores.
